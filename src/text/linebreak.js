@@ -774,6 +774,23 @@
   // Returns { lines: [{ start, end, width, mandatory, top, bottom }], height }
   // where top/bottom are the line's extent above/below its baseline and
   // height is the stacked extent at leading 0.
+  // Greedy breaking ends a paragraph wherever the text runs out, often on
+  // "值。" alone. When it does (rules "cjk"), lay the paragraph out again with
+  // optimized breaking, which pays CJK_RUNT_COST for that, and keep the
+  // result only if it has as many lines and no runt; other paragraphs keep
+  // their greedy breaks untouched.
+  function withoutRunt(p, lines, breaks, lineWidth, available, size, justify, lead) {
+    if (p.rules === "typst" || lines.length < 2) return lines;
+    const last = lines[lines.length - 1];
+    if (last.end < p.n || !cjkRunt(p, last.start, last.end)) return lines;
+    let alternative;
+    try { alternative = optimizedBreaks(p, breaks, lineWidth, available, size, justify, lead, lines); }
+    catch (_) { return lines; }
+    const end = alternative[alternative.length - 1];
+    if (alternative.length !== lines.length || cjkRunt(p, end.start, end.end)) return lines;
+    return alternative;
+  }
+
   function layout(p, size, width, options = {}) {
     const indent = Number(options.indent) || 0;
     const hang = Number(options.hang) || 0;
@@ -804,7 +821,10 @@
     // options.optimized: Typst `linebreaks: "optimized"` (justify:
     // options.justify), bounded by the greedy layout just computed.
     if (options.optimized) lines = optimizedBreaks(p, breaks, lineWidth, available, size, options.justify !== false, lead, lines);
-    else if (options.balance) balanceLines(p, lines, breaks, lineWidth, available, size, options.balance);
+    else {
+      if (options.balance) balanceLines(p, lines, breaks, lineWidth, available, size, options.balance);
+      lines = withoutRunt(p, lines, breaks, lineWidth, available, size, options.justify !== false, lead);
+    }
 
     let height = 0;
     for (const line of lines) {

@@ -50,3 +50,19 @@ test("a justified paragraph does not end on a one- or two-character line", () =>
   assert.equal(cjk.count, typst.count, "no extra line");
   assert.ok([...cjk.last].length >= 3, `last line: ${cjk.last}`);
 });
+
+test("greedy breaking (the fit model's) repairs a runt too, keeping the line count", () => {
+  const measurer = Text.createMeasurer({ metrics: defaultFontTable() });
+  const text = "本研究采用合成数据分析冲击波在水中的传播并比较测量结果与数值模拟之间的差异值。";
+  const size = 10;
+  const width = (text.length - 2) * size;
+  const laid = rules => {
+    const prepared = measurer.prepare([{ type: "text", text }], { rules });
+    const { lines } = measurer.layout(prepared, { fontSize: size, width, align: "justify" });
+    return { count: lines.length, last: prepared.text.slice(lines[lines.length - 1].start, lines[lines.length - 1].end) };
+  };
+  assert.equal(laid("typst").last, "值。");
+  const cjk = laid("cjk");
+  assert.equal(cjk.count, laid("typst").count);
+  assert.ok([...cjk.last].length >= 3, cjk.last);
+});
