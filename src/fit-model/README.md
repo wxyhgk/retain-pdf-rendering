@@ -256,12 +256,14 @@ What the switch selects:
   every line's vertical extent and the collision state are unchanged
   (`config.justifyCap`, `config.balanceLines`).
   6. leading fill (default; `fitOptions.retainLeadingFill: false` restores the
-  underfill size growth of 5): the room a shorter translation leaves under a
-  paragraph of two or more lines goes to its leading, up to a line ratio of 1.8,
-  capped per page at the median wish + 0.1; the band and the ink stay in the box,
-  the size stays the book's, one-line paragraphs are left alone, the rest stays
-  white. Chinese from English sets in about 60% of the width (measured on three
-  textbooks), so body boxes were 67-83% full at the old 1.24 leading.
+  underfill size growth of 5): a paragraph of two or more lines with more than
+  a line of white under it takes a larger leading, up to a line ratio of 1.45,
+  keeping half an em of white under its ink as the gap between paragraphs;
+  capped per page at the median wish + 0.1; the size stays the book's,
+  one-line paragraphs are left alone. Chinese from English sets in about 60% of
+  the width (measured on three textbooks), so body boxes were 67-83% full at
+  the old 1.24 leading. (A first version filled boxes up to 1.8 and lost the
+  breathing room between paragraphs.)
 
 Not ported from retain-pdf: low-height body inheritance (it only sets a
 reference size), `relax_short_body_context_heights`, comfort leading, the

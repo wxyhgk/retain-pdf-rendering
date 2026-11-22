@@ -15,13 +15,19 @@
 //   6. leading fill (ours, on by default; fitOptions.retainLeadingFill: false
 //      restores 4-5 as above): a translation shorter than its source -- Chinese
 //      from English sets in about 60% of the width -- leaves room under the
-//      paragraph. That room goes to the leading, not the size: every paragraph
-//      of two or more lines takes the largest line ratio up to
-//      LEADING_FILL_MAX_RATIO that keeps its band in its box and its ink clear,
-//      capped per page at the median of those wishes + LEADING_FILL_PAGE_SPREAD
-//      so neighbours do not alternate loose and tight. What is left stays white;
-//      the size stays the book's (the underfill font growth of 4 is skipped).
+//      paragraph. Part of that room goes to the leading, not the size, and part
+//      stays white as the gap between paragraphs: a paragraph of two or more
+//      lines whose ink ends more than one line pitch above its box bottom
+//      sets the page leading (the median of the largest line ratios, up to
+//      LEADING_FILL_MAX_RATIO, that still leave LEADING_FILL_RESERVE_EM of white
+//      under the ink); every paragraph of two or more lines on the page moves
+//      toward that leading as far as its own room allows, so neighbours keep
+//      one leading. Boxes are not filled for their own sake.
+//      The size stays the book's (the underfill font growth of 4 is skipped).
 //      One-line paragraphs have no leading to give and stay as they are.
+//      (2026-11-22, user: filling the box to the brim at up to 1.8 lost the
+//      breathing room; start from the body leading of about 1.2, add only where
+//      a line or more is free, stop at 1.45.)
 //
 // Our addition, the safety net: every size or leading a rule asks for is
 // accepted only if the paragraph's band still fits its box (the test
@@ -63,11 +69,11 @@
   // where the source put it.
   const NUDGE_MAX_EM = 0.5;
   // Leading fill (stage 6): the largest line ratio (baseline pitch / size) a
-  // body paragraph may take, the spread allowed above the page's median wish,
-  // and the search step. 1.8 is the top of the comfortable range for Chinese
-  // body text (1.5-1.8); retain-pdf's own body leading sits near 1.24.
-  const LEADING_FILL_MAX_RATIO = 1.8;
-  const LEADING_FILL_PAGE_SPREAD = 0.1;
+  // body paragraph may take, the white kept under its ink (em of its size),
+  // and the search step.
+  // retain-pdf's own body leading sits near 1.24.
+  const LEADING_FILL_MAX_RATIO = 1.45;
+  const LEADING_FILL_RESERVE_EM = 0.5;
   const LEADING_FILL_STEP = 0.01;
 
   function median(values) {
@@ -861,38 +867,51 @@
     // The node's style at `lineRatio` keeps its band and its ink (descenders
     // included: the report's overflow_pt measures the ink) inside its box, and
     // its ink clear of everything else.
-    function inkInsideBox(node) {
+    function inkBottom(node) {
       const rects = geometry.geometry(node).text || [];
-      if (!rects.length) return true;
-      return Math.max(...rects.map(rect => rect.bottom)) <= nodeBox(node).bottom + 1e-6;
+      return rects.length ? Math.max(...rects.map(rect => rect.bottom)) : nodeBox(node).top;
+    }
+
+    // White left under the ink at the current style.
+    function freeBelow(node) {
+      return nodeBox(node).bottom - inkBottom(node);
     }
 
     function fitsWithRatio(node, lineRatio) {
       const saved = { fontSize: node.style.fontSize, lineRatio: node.style.lineRatio };
       setStyle(node, layoutControlFontSize(node), lineRatio);
-      const ok = bandFits(node) && inkInsideBox(node) && !collision.textCollisionDetails([node], COLLIDE);
+      const reserve = LEADING_FILL_RESERVE_EM * layoutControlFontSize(node);
+      const ok = bandFits(node) && freeBelow(node) >= reserve - 1e-6 && !collision.textCollisionDetails([node], COLLIDE);
       node.style.fontSize = saved.fontSize;
       node.style.lineRatio = saved.lineRatio;
       return ok;
     }
 
+    // The page leading: the median of what the paragraphs with more than a
+    // line of white under them could take (up to 1.45). Every paragraph of two
+    // or more lines on the page then moves toward it as far as its own room
+    // allows -- half an em stays white under each -- so neighbours keep one
+    // leading instead of short paragraphs
+    // staying tight next to loosened long ones. Nothing is filled for its own
+    // sake: no paragraph goes past the page leading.
     function fillLeading(group) {
-      const wishes = [];
+      const candidates = [];
+      const roomy = [];
       for (const node of group.nodes) {
         if (lineCount(node) < 2) continue;
         const current = effectiveLineRatio(node);
-        // A paragraph already past its box (or touching other ink) has no room.
         if (current >= LEADING_FILL_MAX_RATIO || !fitsWithRatio(node, current)) continue;
         const wish = largestPassing(current, LEADING_FILL_MAX_RATIO, LEADING_FILL_STEP, ratio => fitsWithRatio(node, ratio));
-        if (wish > current + 1e-6) wishes.push({ node, current, wish });
+        candidates.push({ node, current, wish });
+        if (freeBelow(node) > current * layoutControlFontSize(node)) roomy.push(wish);
       }
-      if (!wishes.length) return;
-      const cap = median(wishes.map(entry => entry.wish)) + LEADING_FILL_PAGE_SPREAD;
-      for (const { node, current, wish } of wishes) {
-        const ratio = Math.max(current, Math.min(wish, cap));
+      if (!roomy.length) return;
+      const target = median(roomy);
+      for (const { node, current, wish } of candidates) {
+        const ratio = Math.max(current, Math.min(wish, target));
         if (ratio <= current + 1e-6) continue;
         setStyle(node, layoutControlFontSize(node), ratio);
-        trace(node, "leading_fill", { from: current, wish, cap });
+        trace(node, "leading_fill", { from: current, wish, target });
       }
     }
 

@@ -116,17 +116,18 @@ test("retain underfill growth grows a sparse paragraph and stops at the first co
   assert.ok(bottom <= freeBottom - 1 + 1e-6, `text ends at ${bottom}, obstacle starts at ${freeBottom - 1}`);
 });
 
-// Leading fill (retain-body stage 6, default): the room under a short
-// translation goes to the leading, up to 1.8 x the size; the size stays.
+// Leading fill (retain-body stage 6, default): part of the room under a short
+// translation goes to the leading, up to 1.45 x the size, half an em stays
+// white under the ink; the size stays.
 test("retain leading fill spends the room on leading, not size, and stops at obstacles", () => {
   const body = fitted => fitted.pages[0].nodes.find(node => node.styleKind === "body_text");
   const legacy = body(fitRetain(underfillModel(null), { retainLeadingFill: false }));
   const filled = body(fitRetain(underfillModel(null)));
   assert.ok(filled.lines.length >= 2);
   assert.ok(filled.fontSize <= legacy.fontSize, `size does not grow: ${filled.fontSize} vs ${legacy.fontSize}`);
-  assert.ok(filled.lineHeight > 1.3 && filled.lineHeight <= 1.8 + 1e-9, `leading grows: ${filled.lineHeight}`);
+  assert.ok(filled.lineHeight > 1.3 && filled.lineHeight <= 1.45 + 1e-9, `leading grows: ${filled.lineHeight}`);
   const bottom = Math.max(...filled.textRects.map(rect => rect.bottom));
-  assert.ok(bottom <= 200 + 1e-6, `stays in its box: ${bottom}`);
+  assert.ok(bottom <= 200 - 0.5 * filled.fontSize + 1e-6, `half an em stays white under it: ${bottom}`);
 
   // An obstacle inside the box stops the leading before it.
   const blockedNode = body(fitRetain(underfillModel(bottom - 8)));
