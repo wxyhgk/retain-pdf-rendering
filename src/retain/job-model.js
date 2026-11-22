@@ -181,6 +181,9 @@ function buildModel(job, options = {}) {
       const subType = String(block.sub_type || "");
       const lineCount = Math.max(1, Array.isArray(block.lines) ? block.lines.length : 1);
       let seed = seedFontSize(block, bbox, pageSpans, lineCount);
+      // The text-layer size, kept before a geometry seed replaces it: headings keep their source
+      // ratio to the body (fit-model/passes/retain-titles.js followBody).
+      const textLayerSize = seed.from === "pdf" ? seed.size : 0;
       if (pageGeometry && pageGeometry.pageFont > 0) {
         const local = ocrLineGeometry(block, item);
         // Body candidates blend with the page estimate; titles, headings,
@@ -227,6 +230,7 @@ function buildModel(job, options = {}) {
           items: [{ id, text: sourceText, translatedText: translated, originalLineCount: lineCount, indent: firstLineIndentOf(item) }]
         };
         if (retain) stream.sourceLinePitch = pitchFromPdf || pitchFromOcr || 0;
+        if (retain && textLayerSize > 0) stream.sourceTextSize = textLayerSize;
         streams.push(stream);
         bodyStreams.push(stream);
         stats.streams += 1;
@@ -321,6 +325,10 @@ function buildModel(job, options = {}) {
   // overlay's ceiling for the shared body font. Seeds above it are clamped so
   // the group does not start over the ceiling.
   const sourceBodyFont = median(bodyStreams.map(stream => stream.fontSize), NaN);
+  // Body size in the source's text layer (0 without one): the measure headings' source sizes
+  // (source_font_size_pt) use too.
+  const sourceBodyTextFont = median(bodyStreams.map(stream => Number(stream.sourceTextSize) || 0).filter(size => size > 0), 0);
+  stats.sourceBodyTextFont = Number(sourceBodyTextFont.toFixed(2));
   if (Number.isFinite(sourceBodyFont)) {
     stats.sourceBodyFont = Number(sourceBodyFont.toFixed(2));
     // The retain profile keeps every paragraph's own seed (retain-pdf has no
