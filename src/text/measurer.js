@@ -88,8 +88,10 @@
       ? options.metrics
       : Metrics.createMetrics(options.metrics);
 
-    function prepare(content) {
-      const prepared = Linebreak.prepare(toSegments(content), fontMetrics);
+    // options.rules: "cjk" (default: Chinese keep-together and runt rules) or
+    // "typst" (Typst 0.15.1's breaking exactly; the parity tests).
+    function prepare(content, options = {}) {
+      const prepared = Linebreak.prepare(toSegments(content), fontMetrics, options);
       prepared.content = content;
       return prepared;
     }

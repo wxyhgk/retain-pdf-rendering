@@ -21,7 +21,8 @@ function parityMismatches(file) {
   let probes = 0;
   const mismatches = [];
   for (const paragraph of fixture.paragraphs) {
-    const prepared = measurer.prepare(paragraph.content);
+    // Typst's own breaking: the parity probes were committed from Typst 0.15.1.
+    const prepared = measurer.prepare(paragraph.content, { rules: "typst" });
     for (const [size, expected] of Object.entries(paragraph.typst)) {
       probes += 1;
       const { lines } = measurer.layout(prepared, { ...paragraph.options, fontSize: Number(size), width: paragraph.width });
@@ -99,7 +100,7 @@ test("UAX #14 port reproduces the linebreak package", t => {
 
 test("inline boxes follow ICU's LB20, and ” keeps a Latin word or number but breaks before “, ( or —", () => {
   const OBJ = Linebreak.OBJECT;
-  const positions = text => Linebreak.breakOpportunities(text, false).map(bk => bk.position);
+  const positions = text => Linebreak.breakOpportunities(text, false, "typst").map(bk => bk.position);
   // Verified against Typst 0.15.1 (experiments/measure/probes/box-and-quote.json).
   for (const after of ["；", "：", "・", "々", "ー", "％", "%", "°", "-", "‐", "–", "…"]) {
     assert.ok(positions(`前${OBJ}${after}后`).includes(2), `break between a box and ${after}`);
