@@ -220,7 +220,11 @@ function fitInput(input, { maths, timings = {}, fitOptions = {} } = {}) {
   });
   timings.modelMs = Math.round(performance.now() - mark - maths.stats.ms);
   const base = Text.createMeasurer({ metrics: defaultFontTable() });
-  const continuation = splitContinuations(input, job, model, { measurer: base, contentFor: runsForText });
+  // A formula MathJax cannot render stays a formula here (failedMath "box"), so it is cut as one piece
+  // and written back as $tex$; the fitter then sets it as plain text as before.
+  const splitContent = text => Text.contentFromText(text, { renderMathBox, failedMath: "box" })
+    .map(run => (run.type === "math" ? { ...run, display: false } : run));
+  const continuation = splitContinuations(input, job, model, { measurer: base, contentFor: splitContent });
   // Seed sizes (retain-pdf's geometry estimate) before the fitter changes them.
   const seeds = new Map();
   for (const page of model.pages) {

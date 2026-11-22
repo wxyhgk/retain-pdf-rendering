@@ -54,3 +54,13 @@ test("display formulas and unbalanced dollars keep the host's cut", () => {
   assert.equal(balanceGroup(`${sentence}$x${sentence}`, [box(3), box(3)], { measurer, contentFor }), null);
   assert.equal(balanceGroup(sentence, [box(3)], { measurer, contentFor }), null);
 });
+
+test("a literal dollar stays literal, and a formula that cannot render stays one piece", () => {
+  const failing = text => Text.contentFromText(text, { renderMathBox: () => null, failedMath: "box" })
+    .map(run => (run.type === "math" ? { ...run, display: false } : run));
+  const text = ("价格是 \\$5，" + sentence + "其中$\\badmacro{x}$成立。").repeat(3);
+  const out = balanceGroup(text, [box(2), box(20)], { measurer, contentFor: failing });
+  const joined = out.texts.join("");
+  assert.equal((joined.match(/\\\$/g) || []).length, 3, joined);
+  assert.equal((joined.match(/\$\\badmacro\{x\}\$/g) || []).length, 3);
+});

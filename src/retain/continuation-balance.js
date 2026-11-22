@@ -33,7 +33,8 @@ function runsToText(runs) {
   return runs.map(run => {
     if (run.type === "math") return `$${run.tex}$`;
     if (run.type === "break") return "\n";
-    return run.text || "";
+    // a literal dollar is "\\$" in the input format (scanMath unescapes it)
+    return String(run.text || "").replace(/\$/g, "\\$");
   }).join("");
 }
 
