@@ -161,6 +161,21 @@ function splitContinuations(input, job, model, { measurer, contentFor }) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push({ flow, id: blockIds.get(`${item.page_idx}:${item.block_idx}`) });
   }
+  // Capacity is what fits in the box, not the source line count: those boxes are tight, and the
+  // fitter sets the shared body size (about the median seed, often a little above a box's own seed)
+  // with the stream's line height and keeps reserveEm under each paragraph (fill-policy.js).
+  const seedsAll = [];
+  for (const { stream } of streams.values()) if (Number(stream.fontSize) > 0) seedsAll.push(Number(stream.fontSize));
+  // Measured 3% large: the shared size the fitter settles on can be a little above the median seed,
+  // and one line more in a box cut to its capacity is an overflow (3bfb0b p041: a one-character fourth line).
+  const sharedGuess = (median(seedsAll) || 0) * 1.03;
+  const reserveEm = Number((input.fill_policy && input.fill_policy.reserveEm) ?? FillPolicy.DEFAULTS.reserveEm) || 0;
+  const capacityOf = stream => {
+    const size = Math.max(Number(stream.fontSize) * 1.03 || 0, sharedGuess);
+    const lineHeight = Number(stream.lineHeight) || 1.25;
+    const height = stream.bbox[3] - stream.bbox[1] - reserveEm * size;
+    return Math.max(1, Math.floor((height - size) / (size * lineHeight) + 1e-6) + 1);
+  };
   const report = [];
   for (const [group, entries] of groups) {
     entries.sort((a, b) => Number(a.flow.index) - Number(b.flow.index));
@@ -172,8 +187,8 @@ function splitContinuations(input, job, model, { measurer, contentFor }) {
     if (!result.reason) {
       const members = found.map(({ stream, item }, index) => ({
         width: (stream.bbox[2] - stream.bbox[0]) - STREAM_PADDING_LEFT - STREAM_PADDING_RIGHT,
-        fontSize: Number(stream.fontSize),
-        capacity: Math.max(1, Number(item.originalLineCount) || 1),
+        fontSize: Math.max(Number(stream.fontSize) * 1.03 || 0, sharedGuess),
+        capacity: capacityOf(stream),
         indent: index === 0 ? Number(item.indent) || 0 : 0
       }));
       const out = ContinuationBalance.balanceGroup(String(entries[0].flow.text || ""), members, { measurer, contentFor, params: { ...ContinuationBalance.DEFAULTS, mode } });
@@ -186,7 +201,7 @@ function splitContinuations(input, job, model, { measurer, contentFor }) {
           const block = pageBlocks.get(String(item.id));
           if (block) block.translatedText = text;
         });
-        Object.assign(result, { applied: true, lines: out.lines, fills: out.fills, emptied: out.texts.filter(text => !text).length });
+        Object.assign(result, { applied: true, mode: out.mode, lines: out.lines, fills: out.fills, emptied: out.texts.filter(text => !text).length });
       }
     }
     report.push(result);

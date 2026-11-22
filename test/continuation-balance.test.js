@@ -64,3 +64,10 @@ test("a literal dollar stays literal, and a formula that cannot render stays one
   assert.equal((joined.match(/\\\$/g) || []).length, 3, joined);
   assert.equal((joined.match(/\$\\badmacro\{x\}\$/g) || []).length, 3);
 });
+
+test("flow: when the rest overflows the last box, the boxes share the excess", () => {
+  const text = sentence.repeat(6);
+  const out = balanceGroup(text, [box(4), box(2)], { measurer, contentFor });
+  assert.equal(out.mode, "balance");
+  assert.ok(out.fills[0] > 1 && out.fills[1] > 1, JSON.stringify(out.fills));
+});

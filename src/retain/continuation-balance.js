@@ -13,7 +13,9 @@
 //   "flow" (default, user 11-22: 按容量顺流): box after box, each takes up to
 //     its capacity (its source line count), the rest flows on -- as threaded
 //     text frames do. A translation shorter than its source can leave the
-//     later boxes empty.
+//     later boxes empty. When the rest does not fit the last box, the boxes
+//     share the excess instead ("balance"): the last box alone would shrink
+//     or overflow (14e352: 16 of 111 groups).
 //   "balance": every box gets the same share of its own capacity, so no box
 //     is emptied; the rest is left to the fill policy.
 //
@@ -86,12 +88,16 @@ function balanceGroup(text, members, { measurer, contentFor, params = DEFAULTS }
   if (members.some(m => !(m.width > 0) || !(m.fontSize > 0) || !(m.capacity >= 1))) return null;
   const runs = contentFor(source);
   if ((params.mode || DEFAULTS.mode) === "flow") {
-    const { pieces, lines } = flow(runs, members, members.map(m => Math.max(1, Math.round(m.capacity))), measurer);
-    return {
-      texts: pieces.map(piece => runsToText(piece).trim()),
-      lines,
-      fills: lines.map((count, i) => Math.round(count / members[i].capacity * 1000) / 1000)
-    };
+    const caps = members.map(m => Math.max(1, Math.round(m.capacity)));
+    const { pieces, lines } = flow(runs, members, caps, measurer);
+    if (lines[lines.length - 1] <= caps[caps.length - 1]) {
+      return {
+        texts: pieces.map(piece => runsToText(piece).trim()),
+        lines,
+        fills: lines.map((count, i) => Math.round(count / members[i].capacity * 1000) / 1000),
+        mode: "flow"
+      };
+    }
   }
   let best = null;
   for (let fill = params.step; fill <= params.maxFill + 1e-9; fill += params.step) {
@@ -110,7 +116,8 @@ function balanceGroup(text, members, { measurer, contentFor, params = DEFAULTS }
   return {
     texts: best.pieces.map(piece => runsToText(piece).trim()),
     lines: best.lines,
-    fills: best.fills.map(value => Math.round(value * 1000) / 1000)
+    fills: best.fills.map(value => Math.round(value * 1000) / 1000),
+    mode: "balance"
   };
 }
 
