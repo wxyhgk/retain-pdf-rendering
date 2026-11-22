@@ -12,6 +12,16 @@
 //                (body_font_unify_policy, resolve_book_body_font_target)
 //   4. underfill grow -> harmonize -> recover (body_font_underfill_policy)
 //   5. unify again, recover again (the second half of the role_min order)
+//   6. leading fill (ours, on by default; fitOptions.retainLeadingFill: false
+//      restores 4-5 as above): a translation shorter than its source -- Chinese
+//      from English sets in about 60% of the width -- leaves room under the
+//      paragraph. That room goes to the leading, not the size: every paragraph
+//      of two or more lines takes the largest line ratio up to
+//      LEADING_FILL_MAX_RATIO that keeps its band in its box and its ink clear,
+//      capped per page at the median of those wishes + LEADING_FILL_PAGE_SPREAD
+//      so neighbours do not alternate loose and tight. What is left stays white;
+//      the size stays the book's (the underfill font growth of 4 is skipped).
+//      One-line paragraphs have no leading to give and stay as they are.
 //
 // Our addition, the safety net: every size or leading a rule asks for is
 // accepted only if the paragraph's band still fits its box (the test
@@ -52,6 +62,13 @@
   // depth or a descender bridging a tight gap, small enough that text stays
   // where the source put it.
   const NUDGE_MAX_EM = 0.5;
+  // Leading fill (stage 6): the largest line ratio (baseline pitch / size) a
+  // body paragraph may take, the spread allowed above the page's median wish,
+  // and the search step. 1.8 is the top of the comfortable range for Chinese
+  // body text (1.5-1.8); retain-pdf's own body leading sits near 1.24.
+  const LEADING_FILL_MAX_RATIO = 1.8;
+  const LEADING_FILL_PAGE_SPREAD = 0.1;
+  const LEADING_FILL_STEP = 0.01;
 
   function median(values) {
     const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
@@ -839,6 +856,46 @@
       }
     }
 
+    // ----- 6: leading fill -----
+
+    // The node's style at `lineRatio` keeps its band and its ink (descenders
+    // included: the report's overflow_pt measures the ink) inside its box, and
+    // its ink clear of everything else.
+    function inkInsideBox(node) {
+      const rects = geometry.geometry(node).text || [];
+      if (!rects.length) return true;
+      return Math.max(...rects.map(rect => rect.bottom)) <= nodeBox(node).bottom + 1e-6;
+    }
+
+    function fitsWithRatio(node, lineRatio) {
+      const saved = { fontSize: node.style.fontSize, lineRatio: node.style.lineRatio };
+      setStyle(node, layoutControlFontSize(node), lineRatio);
+      const ok = bandFits(node) && inkInsideBox(node) && !collision.textCollisionDetails([node], COLLIDE);
+      node.style.fontSize = saved.fontSize;
+      node.style.lineRatio = saved.lineRatio;
+      return ok;
+    }
+
+    function fillLeading(group) {
+      const wishes = [];
+      for (const node of group.nodes) {
+        if (lineCount(node) < 2) continue;
+        const current = effectiveLineRatio(node);
+        // A paragraph already past its box (or touching other ink) has no room.
+        if (current >= LEADING_FILL_MAX_RATIO || !fitsWithRatio(node, current)) continue;
+        const wish = largestPassing(current, LEADING_FILL_MAX_RATIO, LEADING_FILL_STEP, ratio => fitsWithRatio(node, ratio));
+        if (wish > current + 1e-6) wishes.push({ node, current, wish });
+      }
+      if (!wishes.length) return;
+      const cap = median(wishes.map(entry => entry.wish)) + LEADING_FILL_PAGE_SPREAD;
+      for (const { node, current, wish } of wishes) {
+        const ratio = Math.max(current, Math.min(wish, cap));
+        if (ratio <= current + 1e-6) continue;
+        setStyle(node, layoutControlFontSize(node), ratio);
+        trace(node, "leading_fill", { from: current, wish, cap });
+      }
+    }
+
     // ----- the pass -----
 
     // Reading order (page, then top): a paragraph that runs past its box is
@@ -859,16 +916,22 @@
       if (smoothing) smoothing.inheritShort(groups);
       const target = bookTarget(groups);
       unify(groups, target);
-      for (const group of groups) growUnderfilled(group);
-      for (const group of groups) harmonizeUnderfilled(group);
-      for (const group of groups) recoverUnderfilled(group);
+      const leadingFill = run.fitOptions.retainLeadingFill !== false;
+      // With the leading fill the room under a short translation goes to the
+      // leading (stage 6), so the underfill growth of the size is skipped.
+      if (!leadingFill) {
+        for (const group of groups) growUnderfilled(group);
+        for (const group of groups) harmonizeUnderfilled(group);
+        for (const group of groups) recoverUnderfilled(group);
+      }
       if (smoothing) {
         smoothing.pageAnchor(groups);
         smoothing.harmonizeLong(groups);
         smoothing.smoothAdjacent(groups);
       }
       unify(groups, target);
-      for (const group of groups) recoverUnderfilled(group);
+      if (leadingFill) for (const group of groups) fillLeading(group);
+      else for (const group of groups) recoverUnderfilled(group);
       run.retainBookBodyFont = target;
       if (traceFn) for (const node of bodyNodes) trace(node, "final", { target });
     }
