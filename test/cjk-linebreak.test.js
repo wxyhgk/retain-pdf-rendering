@@ -19,7 +19,10 @@ test("ranges, units, bonds, locants and the interpunct are kept together", () =>
     ["着C—H键", "着C".length, "before the bond dash"],
     ["着C—H键", "着C—".length, "after the bond dash"],
     ["1,3-丁二烯", "1,3-".length, "after a locant's hyphen"],
-    ["牛顿·玻恩", "牛顿".length, "before the interpunct"]
+    ["牛顿·玻恩", "牛顿".length, "before the interpunct"],
+    ["见图3.23所示", "见图".length, "between a reference word and its number"],
+    ["由式(1.22)可得", "由式".length, "between 式 and its number"],
+    ["第3章讨论", "第3".length, "between a number and its counter"]
   ];
   for (const [text, position, what] of cases) {
     assert.ok(!breaksIn(text, "cjk").has(position), `no break ${what}: ${text}`);

@@ -46,7 +46,8 @@
 // gets here, which Typst honours too):
 //   - no break inside a number range, a unit or a bond: around – / — between
 //     letters or digits ("10–20", "kJ/mol", "C—H"), after the hyphen of a
-//     locant before a Han character ("1,3-丁二烯"), before ·
+//     locant before a Han character ("1,3-丁二烯"), before ·, between a
+//     reference word and its number ("图3.23", "式(1.22)", "第3章")
 //   - optimized breaking (justified text) pays CJK_RUNT_COST for a paragraph's
 //     last line of CJK_RUNT_CHARS visible characters or fewer, so a lone
 //     "值。" pulls a character down from the line above
@@ -264,6 +265,8 @@
 
   // `lead`: the paragraph starts with an indent spacing item (Typst text " ").
   const JOIN_DASHES = new Set("–—/");
+  const REFERENCE_WORDS = new Set("图表式节章题例第页");
+  const COUNTERS = new Set("章节页条款卷期部篇次");
   const ALNUM = /[A-Za-z0-9\u00c0-\u024f\u0370-\u03ff]/;
   const HAN = /\p{Script=Han}/u;
   // A break at `k` (between text[k - 1] and text[k]) that would split a
@@ -278,6 +281,11 @@
     if (JOIN_DASHES.has(after) && k + 1 < text.length && ALNUM.test(before) && ALNUM.test(text[k + 1])) return true;
     // a locant: "1,3-|丁二烯"
     if ((before === "-" || before === "‐") && k >= 2 && /[0-9]/.test(text[k - 2]) && HAN.test(after)) return true;
+    // a reference word and its number written without a space: "图|3.23",
+    // "式|(1.22)", "第|3章" (with a space the host writes NBSP instead)
+    if (REFERENCE_WORDS.has(before) && /[0-9(（]/.test(after)) return true;
+    // a number and its counter: "第3|章", "2.2.6|节"
+    if (/[0-9]/.test(before) && COUNTERS.has(after)) return true;
     // the interpunct never starts a line: "牛顿|·玻恩"
     if (after === "·" || after === "・") return true;
     return false;
