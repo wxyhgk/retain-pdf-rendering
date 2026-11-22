@@ -70,6 +70,21 @@ test("long text wraps inside its column, and the size shrinks only when the box 
   assert.equal(hopeless.fontSize, 7);
 });
 
+test("room left in the box goes to the leading first, then the padding, never the size", () => {
+  const prose = "将颗粒浸泡在前驱体溶液中，干燥并在 450 °C 下退火，形成非晶层。";
+  const rows = [["方法", "原理"], ["湿法", prose], ["干法", prose]];
+  const tight = layoutTable(grid(rows, { rect: [50, 100, 250, 400] }), { measurers });
+  const filled = layoutTable(grid(rows, { rect: [50, 100, 250, 400], fill: { lineHeightMax: 1.6, paddingYMax: 6 } }), { measurers });
+  assert.equal(filled.fontSize, tight.fontSize);
+  assert.ok(filled.height > tight.height && filled.height <= 301, `${tight.height} -> ${filled.height}`);
+  assert.ok(filled.lineHeight > 1.2 && filled.lineHeight <= 1.6);
+  // the leading reached its cap before the padding grew
+  if (filled.paddingY > 2) assert.ok(Math.abs(filled.lineHeight - 1.6) < 0.01);
+  // a box with no room left: nothing changes
+  const full = layoutTable(grid(rows, { rect: [50, 100, 250, 100 + tight.height], fill: { lineHeightMax: 1.6, paddingYMax: 6 } }), { measurers });
+  assert.ok(Math.abs(full.height - tight.height) < 1.01 && full.fontSize === tight.fontSize);
+});
+
 test("booktabs draws three rules, grid draws every cell edge once", () => {
   const rows = [["a", "b"], ["1", "2"], ["3", "4"]];
   const booktabs = layoutTable(grid(rows, { rules: { kind: "booktabs" } }), { measurers });
