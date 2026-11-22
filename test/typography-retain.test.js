@@ -91,14 +91,17 @@ function underfillModel(obstacleTop) {
   };
 }
 
-function fitRetain(model) {
+function fitRetain(model, fitOptions = {}) {
   const measurer = Text.createMeasurer({ metrics: defaultFontTable() });
   const fitter = FitModel.createModelFitter({ measurer, lineModel: "measurer", typography: "retain" });
-  return fitter.fitDocument(model, { mode: "translation" });
+  return fitter.fitDocument(model, { mode: "translation", ...fitOptions });
 }
 
+// The size growth of retain-pdf's underfill stage, which the leading fill
+// replaces by default (retainFill: false brings it back).
 test("retain underfill growth grows a sparse paragraph and stops at the first collision", () => {
-  const free = fitRetain(underfillModel(null));
+  const legacy = { retainFill: false };
+  const free = fitRetain(underfillModel(null), legacy);
   const body = fitted => fitted.pages[0].nodes.find(node => node.styleKind === "body_text");
   const grownFree = body(free);
   assert.ok(grownFree.fontSize > 10.2, `a sparse paragraph grows: ${grownFree.fontSize}`);
@@ -106,11 +109,42 @@ test("retain underfill growth grows a sparse paragraph and stops at the first co
 
   // A preserved element 0.4 pt below where the grown text ends: growth must
   // stop earlier and the text must stay clear of it.
-  const blocked = fitRetain(underfillModel(freeBottom - 1));
+  const blocked = fitRetain(underfillModel(freeBottom - 1), legacy);
   const grownBlocked = body(blocked);
   assert.ok(grownBlocked.fontSize < grownFree.fontSize, `${grownBlocked.fontSize} < ${grownFree.fontSize}`);
   const bottom = Math.max(...grownBlocked.textRects.map(rect => rect.bottom));
   assert.ok(bottom <= freeBottom - 1 + 1e-6, `text ends at ${bottom}, obstacle starts at ${freeBottom - 1}`);
+});
+
+// Leading fill (retain-body stage 6, default): part of the room under a short
+// translation goes to the leading, up to 1.45 x the size, half an em stays
+// white under the ink; the size stays.
+test("retain leading fill spends the room on leading, not size, and stops at obstacles", () => {
+  const body = fitted => fitted.pages[0].nodes.find(node => node.styleKind === "body_text");
+  const legacy = body(fitRetain(underfillModel(null), { retainFill: false }));
+  const filled = body(fitRetain(underfillModel(null)));
+  assert.ok(filled.lines.length >= 2);
+  assert.ok(filled.fontSize <= legacy.fontSize, `size does not grow: ${filled.fontSize} vs ${legacy.fontSize}`);
+  assert.ok(filled.lineHeight > 1.3 && filled.lineHeight <= 1.45 + 1e-9, `leading grows: ${filled.lineHeight}`);
+  const bottom = Math.max(...filled.textRects.map(rect => rect.bottom));
+  assert.ok(bottom <= 200 - 0.5 * filled.fontSize + 1e-6, `half an em stays white under it: ${bottom}`);
+
+  // An obstacle inside the box stops the leading before it.
+  const blockedNode = body(fitRetain(underfillModel(bottom - 8)));
+  const blockedBottom = Math.max(...blockedNode.textRects.map(rect => rect.bottom));
+  assert.ok(blockedNode.lineHeight < filled.lineHeight, `${blockedNode.lineHeight} < ${filled.lineHeight}`);
+  assert.ok(blockedBottom <= bottom - 8 + 1e-6, `text ends at ${blockedBottom}, obstacle at ${bottom - 8}`);
+});
+
+test("retain leading fill leaves one-line paragraphs alone", () => {
+  const model = underfillModel(null);
+  const short = "本研究采用合成数据。";
+  model.pages[0].blocks[0].translatedText = short;
+  model.pages[0].restoration.streams[0].items[0].translatedText = short;
+  const node = fitRetain(model).pages[0].nodes.find(item => item.styleKind === "body_text");
+  assert.equal(node.lines.length, 1);
+  const legacy = fitRetain(model, { retainFill: false }).pages[0].nodes.find(item => item.styleKind === "body_text");
+  assert.ok(node.fontSize <= legacy.fontSize + 1e-9);
 });
 
 test("retain profile off: the default fitter ignores retain-only node fields", () => {

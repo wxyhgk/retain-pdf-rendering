@@ -19,6 +19,8 @@ const LOAD_ORDER = [
   "content.js",
   "document.js",
   "typography-retain.js",
+  "fill-policy.js",
+  "widen-policy.js",
   "line-models/base.js",
   "line-models/measurer.js",
   "line-models/css.js",
