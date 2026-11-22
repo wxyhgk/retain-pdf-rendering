@@ -16,6 +16,7 @@ DOM fitter; this directory holds the implementation.
 | `document.js` | 344 | Node building from a layout model, node accessors (`layoutControlFontSize`, `applyGroup`, `nodeBox`, …), the `Select` predicates. |
 | `typography-retain.js` | 350 | Profile "retain": retain-pdf's constants (each citing its source file) and pure rules — leading blends, density estimate, book target, unify decision, underfill target and limits, formula insets, geometry seeds. |
 | `fill-policy.js` | 170 | Ours: how the room a shorter translation leaves is shared between the book size, each page's leading and white — length ratio per book / page, target fill F*(rho), inflation k, smooth caps S(x, m) = m tanh(x/m); pure, parameters overridable (`fitOptions.retainFillPolicy`). |
+| `widen-policy.js` | 100 | Ours: a one-line source item whose translation is longer moves its right edge out just enough (column right edge, nothing beside it, page edge); replaces the fixed 30% short-region rule; parameters overridable (`fitOptions.retainWidenPolicy`). |
 | `line-models/base.js` | 41 | What both line models share: measuring a paragraph, painted line width. |
 | `line-models/measurer.js` | 94 | Typst geometry with ink-safe line spacing (what the Typst output paints). |
 | `line-models/css.js` | 102 | CSS line boxes around the measurer's breaks (what a browser measures). |
@@ -147,6 +148,7 @@ fit-model/content.js
 fit-model/document.js
 fit-model/typography-retain.js
 fit-model/fill-policy.js
+fit-model/widen-policy.js
 fit-model/line-models/base.js
 fit-model/line-models/measurer.js
 fit-model/line-models/css.js

@@ -34,7 +34,7 @@
 (function (root, factory) {
   "use strict";
   const NAME = "retainBodyPass";
-  const DEPENDENCIES = [["document", "../document"], ["typographyRetain", "../typography-retain"], ["fillPolicy", "../fill-policy"]];
+  const DEPENDENCIES = [["document", "../document"], ["typographyRetain", "../typography-retain"], ["fillPolicy", "../fill-policy"], ["widenPolicy", "../widen-policy"], ["constants", "../constants"]];
   const isNode = typeof module === "object" && module && module.exports;
   const parts = isNode ? null : ((root.RetainPdfRendering || {}).FitModelParts || {});
   const resolved = DEPENDENCIES.map(([key, file]) => {
@@ -48,7 +48,7 @@
     const namespace = root.RetainPdfRendering = root.RetainPdfRendering || {};
     (namespace.FitModelParts = namespace.FitModelParts || {})[NAME] = api;
   }
-})(typeof this === "object" && this ? this : globalThis, function (root, document, typography, FillPolicy) {
+})(typeof this === "object" && this ? this : globalThis, function (root, document, typography, FillPolicy, WidenPolicy, constants) {
   "use strict";
   const { isStream, isBlock, nodeBox, layoutControlFontSize, effectiveLineRatio } = document;
   const T = typography;
@@ -704,10 +704,56 @@
       facts.clear();
     }
 
+    // A one-line source item whose translation does not fit its box on one
+    // line at its seed size gets its right edge moved out, just enough, within
+    // its column and clear of anything beside it (widen-policy.js). Before any
+    // measurement, like the rule it replaces (expandShortRegions).
+    function widenShortLines(textNodes) {
+      const params = WidenPolicy.resolve(run.fitOptions.retainWidenPolicy);
+      const widened = [];
+      const byPage = new Map();
+      for (const node of textNodes) {
+        if (!byPage.has(node.page)) byPage.set(node.page, []);
+        byPage.get(node.page).push(node);
+      }
+      for (const [page, nodes] of byPage) {
+        const textBoxes = nodes.map(node => nodeBox(node));
+        const allBoxes = page.nodes.map(node => nodeBox(node));
+        nodes.forEach((node, index) => {
+          // Titles and captions carry no originalLines: a box under 1.6 lines tall is one line.
+          const box0 = nodeBox(node);
+          const single = node.originalLines === "single" ||
+            (node.originalLines == null && box0.bottom - box0.top < 1.6 * layoutControlFontSize(node));
+          if (!single || node.toc || node.style.align === "center") return;
+          const paragraphs = (node.content && node.content.paragraphs) || [];
+          if (paragraphs.length !== 1 || !paragraphs[0].prepared) return;
+          const using = (node.type === "title" && ctx.roleMeasurers && ctx.roleMeasurers.bold) || ctx.measurer;
+          // A stream lays its text out inside its padding (geometry.js).
+          const padding = isStream(node) ? constants.STREAM_PADDING_LEFT + constants.STREAM_PADDING_RIGHT : 0;
+          const need = using.naturalWidth(paragraphs[0].prepared, { fontSize: layoutControlFontSize(node) }) + (Number(paragraphs[0].indent) || 0) + padding;
+          const box = textBoxes[index];
+          const right = WidenPolicy.widenedRight({
+            box, need, neighbours: textBoxes.filter(other => other !== box),
+            others: allBoxes.filter(other => other !== box), pageWidth: Number(page.width) || 0, params
+          });
+          if (right === null) return;
+          node.style.width = Number((right - box.left).toFixed(3));
+          node.retainWidened = { from: box.right, to: right, need: box.left + need };
+          widened.push({ id: String(node.id), page: page.index, from: box.right, to: right, need: Number((box.left + need).toFixed(3)) });
+          if (traceFn) trace(node, "widen", node.retainWidened);
+        });
+      }
+      facts.clear();
+      if (typeof run.fitOptions.onWiden === "function") run.fitOptions.onWiden(widened);
+    }
+
     function prepare() {
       const bodyNodes = run.scopedNodes(isBodyNode);
       const nonBodyNodes = run.scopedNodes(isNonBodyText);
-      if (run.fitOptions.retainRegionExpansion !== false) expandShortRegions(bodyNodes, nonBodyNodes);
+      if (run.fitOptions.retainWiden !== false) {
+        widenShortLines(bodyNodes.concat(nonBodyNodes, run.scopedNodes(node => isBlock(node) && node.type === "title")));
+      }
+      else if (run.fitOptions.retainRegionExpansion !== false) expandShortRegions(bodyNodes, nonBodyNodes);
       blendBodySeeds(bodyNodes);
       seedLeading(bodyNodes, nonBodyNodes);
       topGaps(bodyNodes.concat(nonBodyNodes, run.scopedNodes(node => isBlock(node) && node.type === "title")));
