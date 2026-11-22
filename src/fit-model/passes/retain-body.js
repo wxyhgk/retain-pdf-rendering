@@ -12,22 +12,18 @@
 //                (body_font_unify_policy, resolve_book_body_font_target)
 //   4. underfill grow -> harmonize -> recover (body_font_underfill_policy)
 //   5. unify again, recover again (the second half of the role_min order)
-//   6. leading fill (ours, on by default; fitOptions.retainLeadingFill: false
-//      restores 4-5 as above): a translation shorter than its source -- Chinese
-//      from English sets in about 60% of the width -- leaves room under the
-//      paragraph. Part of that room goes to the leading, not the size, and part
-//      stays white as the gap between paragraphs: a paragraph of two or more
-//      lines whose ink ends more than one line pitch above its box bottom
-//      sets the page leading (the median of the largest line ratios, up to
-//      LEADING_FILL_MAX_RATIO, that still leave LEADING_FILL_RESERVE_EM of white
-//      under the ink); every paragraph of two or more lines on the page moves
-//      toward that leading as far as its own room allows, so neighbours keep
-//      one leading. Boxes are not filled for their own sake.
-//      The size stays the book's (the underfill font growth of 4 is skipped).
-//      One-line paragraphs have no leading to give and stay as they are.
-//      (2026-11-22, user: filling the box to the brim at up to 1.8 lost the
-//      breathing room; start from the body leading of about 1.2, add only where
-//      a line or more is free, stop at 1.45.)
+//   6. fill (ours, on by default; fitOptions.retainFill: false restores 4-5
+//      as above): how much of the room a shorter translation leaves goes to
+//      the book size, how much to each page's leading and how much stays
+//      white is fill-policy.js's plan (from the translated / source length
+//      ratio and the measured fill); this stage measures its inputs and
+//      applies it within the ink safety net: the size on every body
+//      paragraph as far as its band stays in its box, the page leading on
+//      every paragraph of two or more lines (translation not longer than its
+//      source) as far as `reserveEm` of white stays under its ink. The
+//      underfill size growth of 4 is skipped. Parameters:
+//      fitOptions.retainFillPolicy (overrides of FillPolicy.DEFAULTS); the
+//      plan goes to fitOptions.onFillPlan(plan) when given.
 //
 // Our addition, the safety net: every size or leading a rule asks for is
 // accepted only if the paragraph's band still fits its box (the test
@@ -38,7 +34,7 @@
 (function (root, factory) {
   "use strict";
   const NAME = "retainBodyPass";
-  const DEPENDENCIES = [["document", "../document"], ["typographyRetain", "../typography-retain"]];
+  const DEPENDENCIES = [["document", "../document"], ["typographyRetain", "../typography-retain"], ["fillPolicy", "../fill-policy"]];
   const isNode = typeof module === "object" && module && module.exports;
   const parts = isNode ? null : ((root.RetainPdfRendering || {}).FitModelParts || {});
   const resolved = DEPENDENCIES.map(([key, file]) => {
@@ -52,7 +48,7 @@
     const namespace = root.RetainPdfRendering = root.RetainPdfRendering || {};
     (namespace.FitModelParts = namespace.FitModelParts || {})[NAME] = api;
   }
-})(typeof this === "object" && this ? this : globalThis, function (root, document, typography) {
+})(typeof this === "object" && this ? this : globalThis, function (root, document, typography, FillPolicy) {
   "use strict";
   const { isStream, isBlock, nodeBox, layoutControlFontSize, effectiveLineRatio } = document;
   const T = typography;
@@ -68,12 +64,7 @@
   // depth or a descender bridging a tight gap, small enough that text stays
   // where the source put it.
   const NUDGE_MAX_EM = 0.5;
-  // Leading fill (stage 6): the largest line ratio (baseline pitch / size) a
-  // body paragraph may take, the white kept under its ink (em of its size),
-  // and the search step.
-  // retain-pdf's own body leading sits near 1.24.
-  const LEADING_FILL_MAX_RATIO = 1.45;
-  const LEADING_FILL_RESERVE_EM = 0.5;
+  // Fill (stage 6): search steps for the leading and the size.
   const LEADING_FILL_STEP = 0.01;
 
   function median(values) {
@@ -862,11 +853,8 @@
       }
     }
 
-    // ----- 6: leading fill -----
+    // ----- 6: fill (fill-policy.js) -----
 
-    // The node's style at `lineRatio` keeps its band and its ink (descenders
-    // included: the report's overflow_pt measures the ink) inside its box, and
-    // its ink clear of everything else.
     function inkBottom(node) {
       const rects = geometry.geometry(node).text || [];
       return rects.length ? Math.max(...rects.map(rect => rect.bottom)) : nodeBox(node).top;
@@ -877,42 +865,79 @@
       return nodeBox(node).bottom - inkBottom(node);
     }
 
-    function fitsWithRatio(node, lineRatio) {
+    function withStyle(node, fontSize, lineRatio, check) {
       const saved = { fontSize: node.style.fontSize, lineRatio: node.style.lineRatio };
-      setStyle(node, layoutControlFontSize(node), lineRatio);
-      const reserve = LEADING_FILL_RESERVE_EM * layoutControlFontSize(node);
-      const ok = bandFits(node) && freeBelow(node) >= reserve - 1e-6 && !collision.textCollisionDetails([node], COLLIDE);
+      setStyle(node, fontSize, lineRatio);
+      const ok = check();
       node.style.fontSize = saved.fontSize;
       node.style.lineRatio = saved.lineRatio;
       return ok;
     }
 
-    // The page leading: the median of what the paragraphs with more than a
-    // line of white under them could take (up to 1.45). Every paragraph of two
-    // or more lines on the page then moves toward it as far as its own room
-    // allows -- half an em stays white under each -- so neighbours keep one
-    // leading instead of short paragraphs
-    // staying tight next to loosened long ones. Nothing is filled for its own
-    // sake: no paragraph goes past the page leading.
-    function fillLeading(group) {
-      const candidates = [];
-      const roomy = [];
-      for (const node of group.nodes) {
+    // Band in the box, `reserve` (em) of white under the ink, ink clear.
+    function fitsWithRatio(node, lineRatio, reserveEm) {
+      return withStyle(node, layoutControlFontSize(node), lineRatio,
+        () => bandFits(node) && freeBelow(node) >= reserveEm * layoutControlFontSize(node) - 1e-6 &&
+          !collision.textCollisionDetails([node], COLLIDE));
+    }
+
+    // Set width at size 1: the translation as laid out, the source as plain text.
+    function setWidth(prepared) {
+      return ctx.measurer.naturalWidth(prepared, { fontSize: 1 });
+    }
+
+    function lengthRatio(node) {
+      const translated = ((node.content && node.content.paragraphs) || [])
+        .reduce((sum, paragraph) => sum + (paragraph.prepared ? setWidth(paragraph.prepared) : 0), 0);
+      const sourceText = ((node.source && node.source.items) || []).map(item => String(item.text || "")).join(" ").trim();
+      if (!sourceText || !(translated > 0)) return null;
+      const source = setWidth(ctx.measurer.prepare([{ type: "text", text: sourceText }]));
+      return source > 0 ? { rho: translated / source, weight: source } : null;
+    }
+
+    function fill(bodyNodes) {
+      const params = FillPolicy.resolve(run.fitOptions.retainFillPolicy);
+      const paragraphs = [];
+      const ratios = [];
+      for (const node of bodyNodes) {
         if (lineCount(node) < 2) continue;
+        const length = lengthRatio(node);
+        if (!length) continue;
+        const box = nodeBox(node);
+        const height = box.bottom - box.top;
+        if (!(height > 0)) continue;
+        node.retainLengthRatio = length.rho;
+        ratios.push(effectiveLineRatio(node));
+        paragraphs.push({ page: node.page.index, rho: length.rho, weight: length.weight, fill: (inkBottom(node) - box.top) / height });
+      }
+      const baseRatio = ratios.length ? median(ratios) : 0;
+      const plan = FillPolicy.plan(paragraphs, { baseRatio, params });
+      if (!plan) return;
+      // The book size: every body paragraph, under the same test the book size
+      // unification uses (raiseFontSafely: ink clear of everything, so a nearly
+      // full paragraph may reach into the free space under its box) -- one size
+      // for the book matters more than a box edge nobody sees.
+      const scale = plan.book.fontScale;
+      if (scale > 1 + 1e-4) {
+        for (const node of bodyNodes) {
+          raiseFontSafely(node, Math.round(layoutControlFontSize(node) * scale * 100) / 100);
+        }
+      }
+      // The page leading: paragraphs of two or more lines whose translation is
+      // not longer than their source; one-line paragraphs have none to give.
+      for (const node of bodyNodes) {
+        const page = plan.pages[node.page.index];
+        if (!page || lineCount(node) < 2 || !(node.retainLengthRatio <= 1)) continue;
         const current = effectiveLineRatio(node);
-        if (current >= LEADING_FILL_MAX_RATIO || !fitsWithRatio(node, current)) continue;
-        const wish = largestPassing(current, LEADING_FILL_MAX_RATIO, LEADING_FILL_STEP, ratio => fitsWithRatio(node, ratio));
-        candidates.push({ node, current, wish });
-        if (freeBelow(node) > current * layoutControlFontSize(node)) roomy.push(wish);
+        const target = Math.max(current, page.lineRatio);
+        if (target <= current + 1e-6 || !fitsWithRatio(node, current, params.reserveEm)) continue;
+        const ratio = largestPassing(current, target, LEADING_FILL_STEP, value => fitsWithRatio(node, value, params.reserveEm));
+        if (ratio > current + 1e-6) {
+          setStyle(node, layoutControlFontSize(node), ratio);
+          trace(node, "fill", { from: current, target, rho: node.retainLengthRatio });
+        }
       }
-      if (!roomy.length) return;
-      const target = median(roomy);
-      for (const { node, current, wish } of candidates) {
-        const ratio = Math.max(current, Math.min(wish, target));
-        if (ratio <= current + 1e-6) continue;
-        setStyle(node, layoutControlFontSize(node), ratio);
-        trace(node, "leading_fill", { from: current, wish, target });
-      }
+      if (typeof run.fitOptions.onFillPlan === "function") run.fitOptions.onFillPlan({ params, baseRatio, ...plan });
     }
 
     // ----- the pass -----
@@ -935,10 +960,10 @@
       if (smoothing) smoothing.inheritShort(groups);
       const target = bookTarget(groups);
       unify(groups, target);
-      const leadingFill = run.fitOptions.retainLeadingFill !== false;
-      // With the leading fill the room under a short translation goes to the
-      // leading (stage 6), so the underfill growth of the size is skipped.
-      if (!leadingFill) {
+      const fillOn = run.fitOptions.retainFill !== false;
+      // With the fill (stage 6) the room under a short translation is shared
+      // by fill-policy.js, so the underfill growth of the size is skipped.
+      if (!fillOn) {
         for (const group of groups) growUnderfilled(group);
         for (const group of groups) harmonizeUnderfilled(group);
         for (const group of groups) recoverUnderfilled(group);
@@ -949,7 +974,7 @@
         smoothing.smoothAdjacent(groups);
       }
       unify(groups, target);
-      if (leadingFill) for (const group of groups) fillLeading(group);
+      if (fillOn) fill(bodyNodes);
       else for (const group of groups) recoverUnderfilled(group);
       run.retainBookBodyFont = target;
       if (traceFn) for (const node of bodyNodes) trace(node, "final", { target });

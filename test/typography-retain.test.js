@@ -98,9 +98,9 @@ function fitRetain(model, fitOptions = {}) {
 }
 
 // The size growth of retain-pdf's underfill stage, which the leading fill
-// replaces by default (retainLeadingFill: false brings it back).
+// replaces by default (retainFill: false brings it back).
 test("retain underfill growth grows a sparse paragraph and stops at the first collision", () => {
-  const legacy = { retainLeadingFill: false };
+  const legacy = { retainFill: false };
   const free = fitRetain(underfillModel(null), legacy);
   const body = fitted => fitted.pages[0].nodes.find(node => node.styleKind === "body_text");
   const grownFree = body(free);
@@ -121,7 +121,7 @@ test("retain underfill growth grows a sparse paragraph and stops at the first co
 // white under the ink; the size stays.
 test("retain leading fill spends the room on leading, not size, and stops at obstacles", () => {
   const body = fitted => fitted.pages[0].nodes.find(node => node.styleKind === "body_text");
-  const legacy = body(fitRetain(underfillModel(null), { retainLeadingFill: false }));
+  const legacy = body(fitRetain(underfillModel(null), { retainFill: false }));
   const filled = body(fitRetain(underfillModel(null)));
   assert.ok(filled.lines.length >= 2);
   assert.ok(filled.fontSize <= legacy.fontSize, `size does not grow: ${filled.fontSize} vs ${legacy.fontSize}`);
@@ -143,7 +143,7 @@ test("retain leading fill leaves one-line paragraphs alone", () => {
   model.pages[0].restoration.streams[0].items[0].translatedText = short;
   const node = fitRetain(model).pages[0].nodes.find(item => item.styleKind === "body_text");
   assert.equal(node.lines.length, 1);
-  const legacy = fitRetain(model, { retainLeadingFill: false }).pages[0].nodes.find(item => item.styleKind === "body_text");
+  const legacy = fitRetain(model, { retainFill: false }).pages[0].nodes.find(item => item.styleKind === "body_text");
   assert.ok(node.fontSize <= legacy.fontSize + 1e-9);
 });
 
