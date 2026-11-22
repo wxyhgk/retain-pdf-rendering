@@ -91,6 +91,21 @@ measurer.fitFontSize(prepared, { width: 240, maxHeight: 80, lineHeight: 1.2, min
 
 `src/text/mathjax-node.js`（仅 Node）用 MathJax 3 把公式渲染为 SVG 并给出盒尺寸，供 `contentFromText` 与输出端使用。`mathjax-full` 是可选的 peer 依赖：只在调用时加载，浏览器/Zotero 宿主用自己的 MathJax/KaTeX，不需要它。
 
+### `table/layout`（无 DOM，无浏览器，Node）
+
+译好的表格按原表的框重排，像 HTML `<table>` 那样：列宽按内容自动分（min-content / max-content），支持跨行跨列、格子里折行；
+测字、折行用 `Text` 的测量器（和正文同一套、和 Typst 一致的中文折行）。从原文字号往下找排得进原表高度的最大字号。
+表格线按三线表（`booktabs`）或全框（`grid`）画成细长的实心矩形（layout 的 `covers`）。
+
+```js
+const { layoutTable } = require("retain-pdf-rendering/src/table/layout");
+const laid = layoutTable(table, { measurers: { regular, bold }, contentFor });  // → { fits, fontSize, width, height, columns, blocks, covers }
+```
+
+命令行：`node bin/rpr-table.js --input in.json --out-dir DIR [--font-path DIR]...`，输入 `rpr_table_input_v1`（每页的表格），
+输出 `DIR/overlay.pdf`（每页一张透明叠加层，字嵌子集）、`DIR/layout.json`（`rpr_layout_v1`，可用 `bin/rpr-layout-pdf.js` 重画）、
+`DIR/report.json`（`rpr_table_report_v1`：每张表排没排进、字号、宽高、列宽）。格子里的 `$...$` 是公式（MathJax）。
+
 ## 独立使用
 
 ```html
