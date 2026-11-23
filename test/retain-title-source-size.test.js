@@ -75,3 +75,13 @@ test("retain: without the body's source size headings keep their own source size
   assert.equal(follow, null);
   assert.equal(node.fontSize, 10);
 });
+
+// A numbered heading: the space after its number is an ideographic space (one
+// character), not a quarter em (2026-11-23).
+test("retain: the space after a heading's number is one character wide", () => {
+  const wide = headingNode(11, "2.2 力场能量");
+  const tight = headingNode(11, "2.2力场能量");
+  const width = node => Math.max(...node.textRects.map(rect => rect.right)) - Math.min(...node.textRects.map(rect => rect.left));
+  const extra = width(wide) - width(tight);
+  assert.ok(Math.abs(extra - 0.75 * 11) < 0.3, `extra ${extra}`); // 1 em instead of the 0.25 em CJK-Latin spacing
+});
