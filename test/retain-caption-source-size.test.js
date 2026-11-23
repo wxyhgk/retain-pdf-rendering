@@ -54,3 +54,36 @@ test("retain: without source sizes captions keep the per-role unification", () =
     assert.ok(!follow || !follow.caption, JSON.stringify(options));
   }
 });
+
+// Text set on its own (one-line paragraphs, list items, a chapter heading the OCR
+// took for body text) follows its own measured size the same way; one the source
+// set at the body's size comes out at the settled body size.
+function textFit({ textSource, bodySource }) {
+  const input = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures/retain-yield/stacked-exercises.json"), "utf8"));
+  const page = input.document.pages.find(candidate => candidate.blocks.some(block => block.block_id === "p015-b0017"));
+  const block = page.blocks.find(candidate => candidate.block_id === "p015-b0017");
+  block.sub_type = "";
+  const item = input.translations.find(entry => entry.page_idx === page.page_index && entry.block_idx === blockNumber(block.block_id));
+  item.translated_text = "（a）证明这个恒等式";
+  if (textSource !== undefined) item.source_font_size_pt = textSource;
+  // the body paragraphs' sizes (short ones the engine sets on their own follow too)
+  const bodyBlocks = new Set(input.document.pages.flatMap(candidate => candidate.blocks.filter(each => each.sub_type === "body").map(each => `${candidate.page_index}:${blockNumber(each.block_id)}`)));
+  if (bodySource !== undefined) for (const entry of input.translations) if (bodyBlocks.has(`${entry.page_idx}:${entry.block_idx}`)) entry.source_font_size_pt = bodySource;
+  const maths = new MathStore(fs.mkdtempSync(path.join(os.tmpdir(), "rpr-text-")), { files: false });
+  const out = fitInput(input, { maths });
+  const nodes = out.fitted.pages.flatMap(fitted => fitted.nodes);
+  const bodyFonts = nodes.filter(node => node.styleKind === "body_text").map(node => node.fontSize).sort((a, b) => a - b);
+  return { node: nodes.find(node => node.id === "p015-b0017"), follow: out.annotationFollow, body: bodyFonts[(bodyFonts.length - 1) >> 1] };
+}
+
+test("retain: text set on its own at the body's source size comes out at the settled body size", () => {
+  const { node, follow, body } = textFit({ textSource: 10.05, bodySource: 10 });
+  assert.ok(follow && follow.text, "annotation_follow.text is reported");
+  assert.equal(node.fontSize, body);
+});
+
+test("retain: text set on its own without a measured size keeps its schedule", () => {
+  const before = textFit({}).node.fontSize;
+  const { node } = textFit({ bodySource: 10 });
+  assert.equal(node.fontSize, before);
+});
