@@ -3,7 +3,8 @@
 // retain/list-groups.js: OCR cuts a list into one box per item, and a box of
 // smaller text (an example box) into one box per paragraph. Consecutive ones
 // become one stream so they are sized together; paragraphs set in a size apart
-// from the body's leave the body group.
+// from the body's leave the body group (only with sizeRuns / sourceSizeClasses,
+// off by default).
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -86,7 +87,7 @@ test("list-groups: paragraphs of one size apart from the body's become one strea
     stream("p001-b0004", [100, 280, 400, 380], "What if we have", { sourceTextSize: 10 })
   ]);
   const paint = paintFor([...ids, "p001-b0004"]);
-  const groups = groupLists(p, entries([...ids, "p001-b0004"]), paint, { bodySourceSize: 10 });
+  const groups = groupLists(p, entries([...ids, "p001-b0004"]), paint, { bodySourceSize: 10, sizeRuns: true });
   assert.deepEqual(groups.map(group => group.members), [ids]);
   assert.equal(p.restoration.streams[0].groupKind, "size");
   const model = { pages: [p] };
@@ -104,6 +105,18 @@ test("list-groups: a list in a size apart from the body's groups as that size, n
     stream("a", [100, 100, 400, 124], "(a) one", { sourceTextSize: 9 }),
     stream("b", [100, 130, 400, 154], "(b) two", { sourceTextSize: 9 })
   ]);
-  groupLists(p, entries(["a", "b"]), paintFor(["a", "b"]), { bodySourceSize: 10 });
+  groupLists(p, entries(["a", "b"]), paintFor(["a", "b"]), { bodySourceSize: 10, sizeRuns: true });
   assert.equal(p.restoration.streams[0].groupKind, "size");
+});
+
+// Off by default (2026-11-23): a section set smaller than the body came out half
+// apart, half in the body group (continued paragraphs have to stay there).
+test("list-groups: without sizeRuns, paragraphs and lists of a size apart from the body's stay as they are", () => {
+  const p = page([
+    stream("a", [100, 100, 400, 124], "(a) one", { sourceTextSize: 9 }),
+    stream("b", [100, 130, 400, 154], "(b) two", { sourceTextSize: 9 }),
+    stream("c", [100, 160, 400, 200], "Explicit solvent", { sourceTextSize: 9 })
+  ]);
+  assert.deepEqual(groupLists(p, entries(["a", "b", "c"]), paintFor(["a", "b", "c"]), { bodySourceSize: 10 }), []);
+  assert.equal(p.restoration.streams.length, 3);
 });
