@@ -113,7 +113,7 @@ const FONT_PATH = [process.env.RPR_FONT_PATH, path.join(os.homedir(), "Code", "r
 
 test("rpr-table.js writes the overlay, layout and report", { skip: FONT_PATH ? false : "no Source Han Serif font files" }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rpr-table-"));
-  const input = { schema: "rpr_table_input_v1", pages: [{ index: 3, width: 595, height: 842, tables: [grid([["方法", "原理"], ["湿法", "退火"]])] }] };
+  const input = { schema: "rpr_table_input_v1", pages: [{ index: 3, width: 595, height: 842, tables: [grid([["方法", "原理"], ["湿法", "退火 $x^{2}$"]])] }] };
   fs.writeFileSync(path.join(dir, "in.json"), JSON.stringify(input));
   execFileSync(process.execPath, [path.join(ROOT, "bin", "rpr-table.js"), "--input", path.join(dir, "in.json"), "--out-dir", path.join(dir, "out"), "--font-path", FONT_PATH]);
   const report = JSON.parse(fs.readFileSync(path.join(dir, "out", "report.json"), "utf8"));
@@ -123,4 +123,10 @@ test("rpr-table.js writes the overlay, layout and report", { skip: FONT_PATH ? f
   const layout = JSON.parse(fs.readFileSync(path.join(dir, "out", "layout.json"), "utf8"));
   assert.equal(layout.schema, "rpr_layout_v1");
   assert.equal(layout.pages[0].blocks.length, 4);
+  // Annotated for a browser like the body text's layout: faces, fonts used, formula SVGs
+  const items = layout.pages[0].blocks.flatMap(block => block.lines.flatMap(line => line.items));
+  assert.ok(items.filter(item => item.t).every(item => layout.fonts.some(face => face.key === item.font)));
+  const formula = items.find(item => item.tex !== undefined);
+  assert.match(formula.svg, /^math\/[0-9a-f]{16}\.svg$/);
+  assert.match(fs.readFileSync(path.join(dir, "out", formula.svg), "utf8"), /^<svg/);
 });
