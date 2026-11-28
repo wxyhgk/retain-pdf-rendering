@@ -22,6 +22,13 @@ test("the default weight is Regular's table; another weight needs its own table"
   assert.equal(defaultFontTable(), defaultFontTable("regular"));
   assert.notEqual(defaultFontTable("bold"), defaultFontTable("regular"));
   assert.throws(() => defaultFontTable(123), /source-han-serif-sc-w123\.json/);
+  // 300: shipped; the same CJK advances, its own Latin advances
+  const light = defaultFontTable(300);
+  assert.equal(light.unitsPerEm, 1000);
+  assert.notDeepEqual(light.ranges, defaultFontTable("regular").ranges);
+  assert.deepEqual(light.fallback, defaultFontTable("regular").fallback);
+  const advance = (table, cp) => { for (const [first, count, adv] of table.ranges) if (cp >= first && cp < first + count) return adv; return table.defaultAdvance; };
+  assert.equal(advance(light, 0x4e2d), advance(defaultFontTable("regular"), 0x4e2d), "中 keeps its advance");
 });
 
 test("a weight with no face of exactly that weight is an error, not the nearest face", { skip: FONT_PATH ? false : "no Source Han Serif font files" }, () => {
