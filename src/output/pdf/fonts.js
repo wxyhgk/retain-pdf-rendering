@@ -39,8 +39,11 @@ function weightOf(font) {
 }
 
 // -> { regular, bold } fontkit fonts (bold may be null); throws when the
-// family has no regular face in the directories.
-function findFamily(fontPaths, family) {
+// family has no regular face in the directories. regularWeight: the weight
+// the body text is drawn with (default 400); other than 400 it must be a face
+// of exactly that weight (a static instance of the variable font, e.g. 360),
+// never the nearest one -- the layout was measured with that face's widths.
+function findFamily(fontPaths, family, { regularWeight = 400 } = {}) {
   const fontkit = require("fontkit");
   const wanted = normalize(family);
   const faces = [];
@@ -60,8 +63,11 @@ function findFamily(fontPaths, family) {
     }
   }
   const nearest = target => faces.slice().sort((a, b) => Math.abs(a.weight - target) - Math.abs(b.weight - target))[0];
-  const regular = nearest(400);
+  const regular = nearest(regularWeight);
   if (!regular) throw new Error(`font family ${JSON.stringify(family)} not found in ${JSON.stringify(withBundled(fontPaths))} (pass --font-path)`);
+  if (regularWeight !== 400 && regular.weight !== regularWeight) {
+    throw new Error(`font family ${JSON.stringify(family)} has no face of weight ${regularWeight} in ${JSON.stringify(withBundled(fontPaths))} (pass --font-path)`);
+  }
   const bold = nearest(700);
   return { regular: regular.font, bold: bold && bold.weight >= 600 ? bold.font : null, files: { regular: regular.file, bold: bold && bold.weight >= 600 ? bold.file : null } };
 }
